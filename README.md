@@ -1,52 +1,29 @@
-<div align="center">
+**English** | [Bahasa Indonesia](README.id.md)
 
-# 🛍️ Toko Mini
+# Toko Mini (Midtrans Snap)
 
-**Belajar integrasi payment gateway Midtrans Snap, dari nol sampai selesai.**
+Toko Mini is a small online shop built to learn how a payment gateway works end to end with [Midtrans Snap](https://midtrans.com). A visitor browses products, fills in a checkout form, and pays in the Midtrans popup. The backend then receives Midtrans' payment notification (webhook), verifies its signature, and updates the order status automatically.
 
-Generate transaction token → trigger popup pembayaran → handle notifikasi webhook → update status pesanan otomatis.
+It is a learning project, not a production shop. It is useful as a reference for the full Snap flow: creating a transaction token on the server, opening the payment popup on the client, and handling the webhook safely.
 
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org)
-[![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)](https://nestjs.com)
-[![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?style=for-the-badge&logo=prisma&logoColor=white)](https://www.prisma.io)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
-[![Midtrans](https://img.shields.io/badge/Midtrans-Snap-2AA1F6?style=for-the-badge)](https://midtrans.com)
+## Learning goals
 
-</div>
+- Understand the flow of a payment gateway, not only how to place a pay button.
+- Understand the difference between the Client Key and the Server Key.
+- Handle the Midtrans notification webhook, including signature validation.
+- Know how to switch from sandbox to production (`MIDTRANS_IS_PRODUCTION`).
+- Practice the Next.js App Router and the NestJS module, controller, and service structure.
 
-<br />
+## Features
 
-## Daftar Isi
+- Product list and product detail pages.
+- Checkout form (name, email, phone number) for a single product per order.
+- The backend saves the order as `pending` and requests a Snap token from Midtrans.
+- Midtrans Snap payment popup on the frontend.
+- Webhook handler that validates the signature (SHA-512 of order id, status code, gross amount, and server key) before updating the order.
+- Order history page with the payment status: `pending`, `success`, `failed`, or `expired`.
 
-- [Tujuan Belajar](#tujuan-belajar)
-- [Tech Stack](#tech-stack)
-- [Alur Pembayaran](#alur-pembayaran)
-- [Struktur Project](#struktur-project)
-- [Fitur](#fitur)
-- [Getting Started](#getting-started)
-- [Environment Variables](#environment-variables)
-- [API Endpoints](#api-endpoints)
-- [Testing Webhook Secara Lokal](#testing-webhook-secara-lokal)
-- [Desain](#desain)
-- [Progress](#progress)
-
-## Tujuan Belajar
-
-- 🔍 Paham alur kerja payment gateway — bukan cuma pasang tombol bayar
-- 🔑 Paham bedanya **Client Key** vs **Server Key**
-- 🪝 Paham cara handle webhook/notification, termasuk **validasi signature**
-- 🚀 Paham cara switch dari sandbox ke production
-- 🏗️ Sekalian belajar arsitektur Next.js App Router & NestJS module/controller/service
-
-## Tech Stack
-
-| Bagian | Teknologi |
-|---|---|
-| **Frontend** | Next.js (App Router), Tailwind CSS |
-| **Backend** | NestJS, Prisma ORM, PostgreSQL |
-| **Payment** | Midtrans Snap (Sandbox → Production) |
-
-## Alur Pembayaran
+## Payment flow
 
 ```mermaid
 sequenceDiagram
@@ -55,154 +32,117 @@ sequenceDiagram
     participant BE as NestJS (server)
     participant MT as Midtrans
 
-    U->>FE: Isi form checkout
+    U->>FE: Fill in checkout form
     FE->>BE: POST /transactions
-    BE->>BE: Simpan Order (status: pending)
-    BE->>MT: Request Snap Token (Server Key)
-    MT-->>BE: Snap Token
-    BE-->>FE: Snap Token
+    BE->>BE: Save order (status: pending)
+    BE->>MT: Request Snap token (Server Key)
+    MT-->>BE: Snap token
+    BE-->>FE: Snap token
     FE->>MT: window.snap.pay(token)
-    MT-->>U: Popup pembayaran
+    MT-->>U: Payment popup
 
-    Note over MT,BE: Setelah user bayar
+    Note over MT,BE: After the user pays
     MT->>BE: POST /notification (webhook)
-    BE->>BE: Validasi signature_key
-    BE->>BE: Update status Order
-    U->>FE: Buka /orders
+    BE->>BE: Validate signature_key
+    BE->>BE: Update order status
+    U->>FE: Open /orders
     FE->>BE: GET /orders
-    BE-->>FE: Status terbaru
+    BE-->>FE: Latest status
 ```
 
-## Struktur Project
+The webhook maps Midtrans statuses to order statuses: `settlement` and an accepted `capture` become `success`, `pending` stays `pending`, `deny`, `cancel`, and a non-accepted `capture` become `failed`, and `expire` becomes `expired`. Other statuses are logged and ignored.
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS v4 |
+| Backend | NestJS 11, Prisma 7 (with the `pg` adapter), PostgreSQL |
+| Validation | class-validator, class-transformer |
+| Payment | Midtrans Snap (`midtrans-client`), sandbox or production |
+
+## Project structure
 
 ```
-toko-mini/
-├── client/                    # Next.js frontend
-│   ├── app/
-│   │   ├── page.tsx              # list produk
-│   │   ├── product/[id]/         # detail produk
-│   │   ├── checkout/[id]/        # form checkout + trigger Snap
-│   │   ├── orders/               # riwayat pesanan
-│   │   └── components/
-│   └── lib/                      # helper fetch API & format
-└── server/                    # NestJS backend
-    ├── prisma/
-    │   ├── schema.prisma
-    │   └── seed.ts
-    └── src/
-        ├── products/              # GET /products, GET /products/:id
-        ├── transactions/          # POST /transactions (generate Snap token)
-        ├── notifications/         # POST /notification (webhook Midtrans)
-        ├── orders/                # GET /orders
-        └── prisma/                # PrismaService
+client/                        # Next.js frontend
+├── app/
+│   ├── page.tsx               # product list
+│   ├── product/[id]/          # product detail
+│   ├── checkout/[id]/         # checkout form and Snap popup
+│   ├── orders/                # order history
+│   └── components/
+└── lib/                       # API fetch helper and formatters
+server/                        # NestJS backend
+├── prisma/                    # schema, migration, seed (3 sample products)
+└── src/
+    ├── products/              # GET /products, GET /products/:id
+    ├── transactions/          # POST /transactions (creates order and Snap token)
+    ├── notifications/         # POST /notification (Midtrans webhook)
+    ├── orders/                # GET /orders
+    └── prisma/                # PrismaService
 ```
 
-## Fitur
+The database has two tables: `Product` (name, price, image, stock) and `Order` (buyer name, email, phone, product, total, `statusPembayaran`, and a unique `orderIdMidtrans`).
 
-- ✅ List & detail produk
-- ✅ Form checkout (nama, email, no HP)
-- ✅ Generate Snap Token dari backend, popup pembayaran Midtrans Snap di frontend
-- ✅ Webhook notification handler dengan **validasi signature** buat update status order
-- ✅ Riwayat pesanan dengan status pembayaran (`pending` / `success` / `failed` / `expired`)
+## API endpoints
 
-## Getting Started
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/products` | List all products |
+| GET | `/products/:id` | Product detail |
+| POST | `/transactions` | Save an order as `pending` and return a Snap token. Body: `produkId`, `namaPembeli`, `email`, `noHp` |
+| POST | `/notification` | Midtrans webhook, updates the order status |
+| GET | `/orders` | Order history, newest first, with the product |
 
-### Prasyarat
+## Getting started
 
-- Node.js 20+
-- PostgreSQL berjalan lokal (atau connection string database lain)
-- Akun [Midtrans Sandbox](https://dashboard.midtrans.com) — ambil Server Key & Client Key di **Settings → Access Keys**
+Prerequisites: Node.js 20 or newer, a running PostgreSQL database, and a [Midtrans Sandbox](https://dashboard.midtrans.com) account for the Server Key and Client Key (Settings, Access Keys).
 
-### 1. Setup Backend
+**Backend**
 
 ```bash
 cd server
 npm install
-cp .env.example .env   # isi DATABASE_URL, PORT, dan MIDTRANS_* keys
+cp .env.example .env     # fill in DATABASE_URL, PORT, and the MIDTRANS_* values
 npx prisma migrate dev
 npx prisma db seed
-npm run start:dev       # jalan di http://localhost:2000
+npm run start:dev        # http://localhost:2000 by default
 ```
 
-### 2. Setup Frontend
+**Frontend**
 
 ```bash
 cd client
 npm install
-cp .env.example .env.local   # isi NEXT_PUBLIC_API_URL & NEXT_PUBLIC_MIDTRANS_CLIENT_KEY
-npm run dev                  # jalan di http://localhost:3000
+# create .env.local with the variables below
+npm run dev              # http://localhost:3000
 ```
 
-## Environment Variables
+Environment variables (names only):
 
-<table>
-<tr><td>
-
-**`server/.env`**
-
-| Variable | Keterangan |
-|---|---|
-| `DATABASE_URL` | Connection string PostgreSQL |
-| `PORT` | Port backend (default `2000`) |
-| `MIDTRANS_SERVER_KEY` | 🔒 Rahasia — jangan expose ke frontend |
-| `MIDTRANS_CLIENT_KEY` | Client Key dari dashboard Midtrans |
-| `MIDTRANS_IS_PRODUCTION` | `false` buat sandbox |
-
-</td><td>
-
-**`client/.env.local`**
-
-| Variable | Keterangan |
-|---|---|
-| `NEXT_PUBLIC_API_URL` | URL backend, mis. `http://localhost:2000` |
-| `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY` | Aman dipakai di frontend |
-| `NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION` | `false` buat sandbox |
-| | |
-
-</td></tr>
-</table>
-
-## API Endpoints
-
-| Method | Endpoint | Keterangan |
+| File | Variable | Purpose |
 |---|---|---|
-| `GET` | `/products` | List semua produk |
-| `GET` | `/products/:id` | Detail produk |
-| `POST` | `/transactions` | Simpan order (`pending`) + generate Snap Token |
-| `POST` | `/notification` | Webhook Midtrans, update status order |
-| `GET` | `/orders` | Riwayat pesanan |
+| `server/.env` | `DATABASE_URL` | PostgreSQL connection string |
+| `server/.env` | `PORT` | Backend port (defaults to 2000 when empty) |
+| `server/.env` | `MIDTRANS_SERVER_KEY` | Secret key, never expose it to the frontend |
+| `server/.env` | `MIDTRANS_CLIENT_KEY` | Client key from the Midtrans dashboard |
+| `server/.env` | `MIDTRANS_IS_PRODUCTION` | `false` for sandbox |
+| `client/.env.local` | `NEXT_PUBLIC_API_URL` | Backend URL, for example `http://localhost:2000` |
+| `client/.env.local` | `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY` | Safe to use in the browser |
+| `client/.env.local` | `NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION` | `false` for sandbox |
 
-## Testing Webhook Secara Lokal
+Tests: `npm run test` and `npm run test:e2e` in `server/`.
 
-Server Midtrans nggak bisa akses `localhost` langsung. Buat testing webhook asli dari sandbox, expose backend pakai [ngrok](https://ngrok.com):
+### Testing the webhook locally
+
+Midtrans servers cannot reach `localhost`. To test the real webhook from the sandbox, expose the backend with a tunnel such as [ngrok](https://ngrok.com):
 
 ```bash
 ngrok http 2000
 ```
 
-Terus daftarin URL `https://xxxx.ngrok.io/notification` sebagai **Payment Notification URL** di dashboard Midtrans (**Settings → Configuration**).
+Then register `https://<your-tunnel>/notification` as the Payment Notification URL in the Midtrans dashboard (Settings, Configuration).
 
-## Desain
+## Context
 
-Tema visual **Clean Clinic** — minimalis & monokrom, warna cuma dipakai buat indikator status pembayaran.
-
-<div align="center">
-
-![#0A0A0A](https://img.shields.io/badge/Pure_Black-0A0A0A?style=flat-square&color=0A0A0A) ![#2E2E2E](https://img.shields.io/badge/Jet-2E2E2E?style=flat-square&color=2E2E2E) ![#9E9E9E](https://img.shields.io/badge/Mid_Gray-9E9E9E?style=flat-square&color=9E9E9E) ![#E5E5E5](https://img.shields.io/badge/Light_Gray-E5E5E5?style=flat-square&color=E5E5E5&labelColor=555) ![#FFFFFF](https://img.shields.io/badge/Pure_White-FFFFFF?style=flat-square&color=FFFFFF&labelColor=555)
-
-</div>
-
-Detail lengkap prinsip desain, typography, dan spec komponen ada di [`design.md`](./design.md).
-
-## Progress
-
-Alur pengerjaan & checklist lengkap ada di [`task.md`](./task.md).
-
-<br />
-
-<div align="center">
-
-Dibikin buat belajar, bukan buat production 🌱
-
-</div>
-
+Personal learning project about integrating a payment gateway. The interface uses a minimal monochrome theme where color appears only on payment status indicators.
